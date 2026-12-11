@@ -15,16 +15,10 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-/// The program `cargo test` built from src/main.rs, named after the package,
-/// beside the folder of this test binary.
+/// The program `cargo test` built from src/main.rs, which takes the package's
+/// name: Cargo says where it is in `CARGO_BIN_EXE_<name>`.
 fn program() -> PathBuf {
-    let name = format!("{}{}", env!("CARGO_PKG_NAME"), std::env::consts::EXE_SUFFIX);
-    let deps = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_owned();
-    deps.parent().unwrap().join(name)
+    PathBuf::from(env!(concat!("CARGO_BIN_EXE_", env!("CARGO_PKG_NAME"))))
 }
 
 fn manifest() -> Value {
