@@ -1,0 +1,28 @@
+{
+  "id": "example.y4m",
+  "name": "Y4M",
+  "version": "0.1.0",
+  "description": "Reads and writes uncompressed YUV4MPEG2 (.y4m) video.",
+  "homepage": "https://github.com/your-name/celesta-codec-y4m",
+  "license": "MIT OR Apache-2.0",
+  "celesta": ">=0.11.0, <0.12.0",
+  "protocol": 2,
+  "roles": ["media"],
+  "executable": {
+    "linux-x86_64": "bin/linux-x86_64/celesta-codec-y4m",
+    "macos-aarch64": "bin/macos-aarch64/celesta-codec-y4m",
+    "windows-x86_64": "bin/windows-x86_64/celesta-codec-y4m.exe"
+  },
+  "media": {
+    "decoders": [
+      { "id": "y4m", "name": "YUV4MPEG2", "extensions": ["y4m"] }
+    ],
+    "videoEncoders": [
+      { "id": "i420", "name": "Uncompressed 4:2:0", "codecs": ["i420"], "inputFormats": ["yuv420p"] }
+    ],
+    "muxers": [
+      { "id": "y4m", "name": "YUV4MPEG2", "extensions": ["y4m"],
+        "video": ["i420"], "defaultVideo": "i420" }
+    ]
+  }
+}

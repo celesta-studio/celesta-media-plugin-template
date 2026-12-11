@@ -1,0 +1,112 @@
+# Publishes the plugin to the Celesta plugin registry when a version tag
+# (v1.2.3) is pushed: builds it on each system plugin.json's `executable`
+# names, then celesta-studio/publish-plugin-action attests the archives and
+# sends them.
+#
+# The registry accepts this workflow once the plugin's id is registered to
+# this repository and this file (`.github/workflows/publish.yml`) on the
+# registry's website: keep the file's name, or register the new one. It holds
+# no secret: GitHub's OIDC token says which repository and workflow is
+# publishing.
+name: Publish
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # make: build what Cargo.lock says, and fail if it is out of date.
+  LOCKED: --locked
+
+jobs:
+  check:
+    name: Check the version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # The tag, plugin.json, and Cargo.toml give one version.
+      - env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          manifest=$(jq -r .version plugin.json)
+          package=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          if [ "$TAG" != "v$manifest" ] || [ "$manifest" != "$package" ]; then
+            echo "::error::tag $TAG, plugin.json $manifest and Cargo.toml $package must give one version"
+            exit 1
+          fi
+
+  build:
+    name: Build (${{ matrix.target }})
+    needs: check
+    strategy:
+      matrix:
+        include:
+          # One per key of plugin.json's `executable`. Linux builds on the
+          # oldest runner, so the program runs on glibc 2.35 and later.
+          - { target: linux-x86_64, runner: ubuntu-22.04 }
+          - { target: macos-aarch64, runner: macos-15 }
+          - { target: windows-x86_64, runner: windows-2025 }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+      - name: Install system packages (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zip
+      - name: Install make (Windows)
+        if: runner.os == 'Windows'
+        run: command -v make || choco install make --no-progress -y
+      # dist/archives/<plugin id>/<target>.zip
+      - run: make package
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: archive-${{ matrix.target }}
+          path: dist/archives
+          if-no-files-found: error
+
+  publish:
+    name: Publish to the registry
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # The registry's sign-in, and the attestation's signature.
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      # Every target's archive together: dist/archives/<plugin id>/<target>.zip.
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: archive-*
+          path: dist/archives
+          merge-multiple: true
+
+      # The action checks that the archives carry one manifest whose id is
+      # their folder's; this checks that none of the targets plugin.json
+      # names is missing.
+      - name: Check every target was built
+        run: |
+          id=$(jq -r .id plugin.json)
+          expected=$(jq -r '.executable | keys | join(" ")' plugin.json)
+          built=$(find "dist/archives/$id" -name '*.zip' -exec basename {} .zip \; | sort | paste -sd ' ' -)
+          if [ "$expected" != "$built" ]; then
+            echo "::error::plugin.json names the targets [$expected], but [$built] were built"
+            exit 1
+          fi
+
+      # Attests the archives, then sends them with the workflow's OIDC token.
+      # A re-run after the version was published skips it.
+      - uses: celesta-studio/publish-plugin-action@v1.0.0
+        with:
+          archives: dist/archives

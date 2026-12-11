@@ -1,0 +1,45 @@
+[package]
+# The program Celesta starts. Keep the `celesta-codec-` prefix: Celesta also
+# finds media plugin programs with that prefix beside its own executable
+# (`cargo install`). The executables in plugin.json are named after it.
+name = "celesta-codec-y4m"
+description = "A sample Celesta media plugin: reads and writes uncompressed YUV4MPEG2 (.y4m) video."
+# The plugin's version: plugin.json's `version` must be the same.
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/your-name/celesta-codec-y4m"
+rust-version = "1.89"
+publish = false
+
+# A workspace of its own, so it builds wherever the folder sits (even inside
+# another Cargo workspace).
+[workspace]
+
+# The code calls itself `plugin` whatever the package is named, so renaming
+# the package changes no code. The program (src/main.rs) takes the package's
+# name.
+[lib]
+name = "plugin"
+
+[dependencies]
+# Celesta's crates. Their minor version is the Celesta release the plugin is
+# built for, and plugin.json's `celesta` range must cover it: bump them
+# together when you move to a new Celesta release.
+celesta-composition = "0.11"
+celesta-media = "0.11"
+celesta-plugin-host = "0.11"
+serde_json = "1.0"
+
+[dev-dependencies]
+# Only for tests that export through Celesta's own exporter, with the GPU
+# renderer, a project, and this plugin started as Celesta starts it.
+celesta-exporter = "0.11"
+celesta-gpu-renderer = "0.11"
+celesta-project = "0.11"
+tempfile = "3.23"
+
+[profile.release]
+# A smaller program to download; the plugin is not hot enough to need more.
+strip = true
+lto = "thin"

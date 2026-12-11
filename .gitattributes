@@ -1,0 +1,3 @@
+# plugin.json goes into every archive byte for byte, and the registry wants
+# the same bytes from every system: keep LF line ends, also on Windows.
+* text=auto eol=lf

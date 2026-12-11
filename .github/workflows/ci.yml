@@ -1,0 +1,76 @@
+# Checks every push and pull request: formatting and clippy once, then the
+# tests and the plugin's archive on each system the plugin is published for.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # make: build what Cargo.lock says, and fail if it is out of date.
+  LOCKED: --locked
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2.9.3
+      # Celesta's exporter (a test dependency) links fontconfig.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig-dev
+      - run: make lint
+
+  test:
+    name: Test (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The same runners publish.yml builds on.
+          - { target: linux-x86_64, runner: ubuntu-22.04 }
+          - { target: macos-aarch64, runner: macos-15 }
+          - { target: windows-x86_64, runner: windows-2025 }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@v2.9.3
+      - name: Install system packages (Linux)
+        if: runner.os == 'Linux'
+        # fontconfig for Celesta's exporter, and Mesa's software Vulkan
+        # driver (lavapipe), so the export test renders without a GPU.
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig-dev mesa-vulkan-drivers zip
+      - name: Install make (Windows)
+        if: runner.os == 'Windows'
+        run: command -v make || choco install make --no-progress -y
+      - name: Test
+        env:
+          # Linux has lavapipe: the export test must run there, not skip.
+          CELESTA_REQUIRE_GPU: ${{ runner.os == 'Linux' && '1' || '0' }}
+        run: make test
+      - name: Package
+        run: make package
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: plugin-${{ matrix.target }}
+          path: dist/archives/*/${{ matrix.target }}.zip
+          if-no-files-found: error
