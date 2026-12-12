@@ -4,8 +4,9 @@
 //! each listed in `plugin.json`'s `media`:
 //!
 //! - decoder `y4m` reads `.y4m` files, so a project can show them;
-//! - video encoder `i420` takes the frames an export renders, as yuv420p,
-//!   and gives each back as one packet of codec `i420`;
+//! - video encoder `i420` takes the frames an export renders, as yuv420p
+//!   when Celesta's GPU converts them or as RGBA it converts itself, and
+//!   gives each back as one packet of codec `i420`;
 //! - muxer `y4m` writes those packets to a `.y4m` file, so
 //!   `celesta-exporter project.celesta.json out.y4m` exports one.
 //!
@@ -105,7 +106,10 @@ fn describe() -> Vec<ComponentDescription> {
     vec![
         component(ComponentKind::Decoder, DECODER_ID),
         ComponentDescription {
-            input_formats: vec![PixelFormat::Yuv420p],
+            // The formats it takes, best first. Celesta offers yuv420p
+            // only when a hardware GPU converts the frames, and RGBA always,
+            // so an encoder takes `rgba8` (or `rgba16`) too.
+            input_formats: vec![PixelFormat::Yuv420p, PixelFormat::Rgba8],
             // Frames may come through memory shared with Celesta, which
             // `celesta_media::protocol::serve` reads for us, or the pipe.
             transports: vec!["sharedMemory".to_owned(), "pipe".to_owned()],
@@ -185,6 +189,10 @@ struct Source {
 
 /// An open video encoder.
 struct EncoderSession {
+    width: u32,
+    height: u32,
+    /// The format Celesta sends frames in: yuv420p, or RGBA to convert.
+    input: PixelFormat,
     frame_bytes: usize,
     frame_duration: i64,
     /// Whether the track's config has not been answered yet: it goes with
@@ -380,17 +388,25 @@ impl VideoEncoder for Y4mCodec {
         check("video encoder", request.component, VIDEO_ENCODER_ID)?;
         // No settings: any given is refused, naming it.
         settings_for(&[], request.settings)?;
-        if !request.offered.contains(&PixelFormat::Yuv420p) {
-            return Err(MediaError::Codec(format!(
-                "{VIDEO_ENCODER_ID} takes yuv420p, which was not offered ({:?})",
-                request.offered
-            )));
-        }
+        // yuv420p is what the file holds; RGBA, which Celesta always
+        // offers, is converted here.
+        let input = [PixelFormat::Yuv420p, PixelFormat::Rgba8]
+            .into_iter()
+            .find(|format| request.offered.contains(format))
+            .ok_or_else(|| {
+                MediaError::Codec(format!(
+                    "{VIDEO_ENCODER_ID} takes yuv420p or rgba8, and neither was offered ({:?})",
+                    request.offered
+                ))
+            })?;
         let session = self.next_session();
         self.encoders.insert(
             session,
             EncoderSession {
-                frame_bytes: PixelFormat::Yuv420p.frame_bytes(request.width, request.height),
+                width: request.width,
+                height: request.height,
+                input,
+                frame_bytes: input.frame_bytes(request.width, request.height),
                 // The timescale is the frame rate's numerator, so a frame
                 // lasts its denominator.
                 frame_duration: i64::from(request.frame_rate.denominator),
@@ -399,7 +415,7 @@ impl VideoEncoder for Y4mCodec {
         );
         Ok(VideoEncoderOpened {
             session,
-            input: PixelFormat::Yuv420p,
+            input,
             alpha: false,
         })
     }
@@ -421,6 +437,10 @@ impl VideoEncoder for Y4mCodec {
                 encoder.frame_bytes
             )));
         }
+        let frame = match encoder.input {
+            PixelFormat::Rgba8 => rgba_to_i420(&frame, encoder.width, encoder.height),
+            _ => frame,
+        };
         // Uncompressed: the frame is the packet. A real encoder may hold
         // frames back and answer none until it has enough.
         Ok(Encoded {
@@ -451,6 +471,51 @@ impl VideoEncoder for Y4mCodec {
     fn abort_video(&mut self, session: SessionId) {
         self.encoders.remove(&session);
     }
+}
+
+/// Opaque RGBA8 (the encoder keeps no alpha) as BT.709 limited-range I420,
+/// what [`PixelFormat::Yuv420p`] holds: each chroma sample from the average
+/// of the up to 2x2 pixels it covers.
+fn rgba_to_i420(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
+    const KR: f32 = 0.2126;
+    const KB: f32 = 0.0722;
+    const KG: f32 = 1.0 - KR - KB;
+    let (width, height) = (width as usize, height as usize);
+    let (chroma_width, chroma_height) = (width.div_ceil(2), height.div_ceil(2));
+    let sample = |value: f32| value.round().clamp(0.0, 255.0) as u8;
+    let pixel = |x: usize, y: usize| {
+        let at = (y * width + x) * 4;
+        [rgba[at], rgba[at + 1], rgba[at + 2]].map(f32::from)
+    };
+    let luma = |[r, g, b]: [f32; 3]| KR * r + KG * g + KB * b;
+
+    let mut out = Vec::with_capacity(width * height + 2 * chroma_width * chroma_height);
+    for y in 0..height {
+        for x in 0..width {
+            out.push(sample(16.0 + 219.0 / 255.0 * luma(pixel(x, y))));
+        }
+    }
+    let mut v = Vec::with_capacity(chroma_width * chroma_height);
+    for cy in 0..chroma_height {
+        for cx in 0..chroma_width {
+            let (mut sum, mut count) = ([0.0; 3], 0.0);
+            for y in 2 * cy..(2 * cy + 2).min(height) {
+                for x in 2 * cx..(2 * cx + 2).min(width) {
+                    let rgb = pixel(x, y);
+                    for channel in 0..3 {
+                        sum[channel] += rgb[channel];
+                    }
+                    count += 1.0;
+                }
+            }
+            let [r, g, b] = sum.map(|channel| channel / count);
+            let y = luma([r, g, b]);
+            out.push(sample(128.0 + 224.0 / 255.0 * (b - y) / (2.0 * (1.0 - KB))));
+            v.push(sample(128.0 + 224.0 / 255.0 * (r - y) / (2.0 * (1.0 - KR))));
+        }
+    }
+    out.extend(v);
+    out
 }
 
 /// The track config the encoder answers: the codec, and no decoder
@@ -561,6 +626,19 @@ mod tests {
         assert_eq!(first_frame_at_or_after(2.0 * second - 1e-12, rate), 2);
         // Between two frames, the later one.
         assert_eq!(first_frame_at_or_after(2.5 * second, rate), 3);
+    }
+
+    #[test]
+    fn converts_rgba_to_limited_range_i420() {
+        // 3x1: white, black, red; chroma covers 2x1 and 1x1.
+        let rgba = [255, 255, 255, 255, 0, 0, 0, 255, 255, 0, 0, 255];
+        let i420 = rgba_to_i420(&rgba, 3, 1);
+        assert_eq!(i420.len(), PixelFormat::Yuv420p.frame_bytes(3, 1));
+        // Y: white 235, black 16, red 16 + 219 * 0.2126.
+        assert_eq!(&i420[..3], &[235, 16, 63]);
+        // U then V: grey (the white and black average) has none; red is
+        // BT.709's (102, 240).
+        assert_eq!(&i420[3..], &[128, 102, 128, 240]);
     }
 
     #[test]
