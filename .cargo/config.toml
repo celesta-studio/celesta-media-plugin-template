@@ -1,0 +1,14 @@
+# Links the program to the C runtime statically on Windows (MSVC), so it runs
+# on a computer without the Visual C++ Redistributable. Celesta does not hand
+# its own copy of the runtime DLLs to a plugin's program: Windows looks for
+# them beside the program and in the system folders only.
+#
+# Cargo takes the rustflags of this table for Windows and then ignores
+# [build] rustflags, so put other Windows flags here too. RUSTFLAGS in the
+# environment replaces both.
+#
+# A native library built against the dynamic C runtime (/MD) does not link
+# with this flag (LNK2038). If the plugin needs one, remove this table and
+# ship the runtime DLLs beside the program in bin/windows-x86_64/ instead.
+[target.'cfg(all(target_os = "windows", target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
