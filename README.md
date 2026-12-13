@@ -72,6 +72,7 @@ The output's extension picks the muxer (`example.y4m/y4m`), and the muxer's
 | `src/lib.rs` | The plugin: `Y4mCodec`, a `MediaProvider`, with its decoder, video encoder, and muxer. |
 | `src/y4m.rs` | The file format, which knows nothing of Celesta. Replace it with your own format's code or a library. |
 | `tests/main.rs` | The plugin as Celesta sees it: discovery accepts its folder, the program describes its components, and an export reads and writes `.y4m` through it. |
+| `.cargo/config.toml` | Links the program to the C runtime statically on Windows, so it runs without the Visual C++ Redistributable. Celesta does not hand its runtime DLLs to a plugin's program. A native library built against the dynamic C runtime does not link with it: see the file. |
 
 A media plugin lists its components in `plugin.json`'s `media`, and serves
 each kind through `MediaProvider`:
