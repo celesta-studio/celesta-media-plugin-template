@@ -47,8 +47,10 @@ jobs:
         include:
           # One per key of plugin.json's `executable`. Linux builds on the
           # oldest runner, so the program runs on glibc 2.35 and later.
+          - { target: linux-aarch64, runner: ubuntu-22.04-arm }
           - { target: linux-x86_64, runner: ubuntu-22.04 }
           - { target: macos-aarch64, runner: macos-15 }
+          - { target: windows-aarch64, runner: windows-11-arm }
           - { target: windows-x86_64, runner: windows-2025 }
     runs-on: ${{ matrix.runner }}
     defaults:

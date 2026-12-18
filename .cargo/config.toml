@@ -9,6 +9,6 @@
 #
 # A native library built against the dynamic C runtime (/MD) does not link
 # with this flag (LNK2038). If the plugin needs one, remove this table and
-# ship the runtime DLLs beside the program in bin/windows-x86_64/ instead.
+# ship the runtime DLLs beside the program in bin/windows-<arch>/ instead.
 [target.'cfg(all(target_os = "windows", target_env = "msvc"))']
 rustflags = ["-C", "target-feature=+crt-static"]

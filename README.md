@@ -117,8 +117,8 @@ push a tag `v<version>`:
    git push origin v0.1.0
    ```
 
-The workflow builds the plugin on Linux (x86-64), macOS (Apple silicon),
-and Windows (x86-64), one archive for each key of `plugin.json`'s
+The workflow builds the plugin on Linux (x86-64 and arm64), macOS (Apple
+silicon), and Windows (x86-64 and arm64), one archive for each key of `plugin.json`'s
 `executable` (`make package` writes it to `dist/archives/<id>/<target>.zip`),
 and hands them to
 [celesta-studio/publish-plugin-action](https://github.com/celesta-studio/publish-plugin-action),
