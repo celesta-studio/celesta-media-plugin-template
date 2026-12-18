@@ -9,8 +9,10 @@
   "protocol": 2,
   "roles": ["media"],
   "executable": {
+    "linux-aarch64": "bin/linux-aarch64/celesta-codec-y4m",
     "linux-x86_64": "bin/linux-x86_64/celesta-codec-y4m",
     "macos-aarch64": "bin/macos-aarch64/celesta-codec-y4m",
+    "windows-aarch64": "bin/windows-aarch64/celesta-codec-y4m.exe",
     "windows-x86_64": "bin/windows-x86_64/celesta-codec-y4m.exe"
   },
   "media": {

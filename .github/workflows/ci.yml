@@ -41,8 +41,10 @@ jobs:
       matrix:
         include:
           # The same runners publish.yml builds on.
+          - { target: linux-aarch64, runner: ubuntu-22.04-arm }
           - { target: linux-x86_64, runner: ubuntu-22.04 }
           - { target: macos-aarch64, runner: macos-15 }
+          - { target: windows-aarch64, runner: windows-11-arm }
           - { target: windows-x86_64, runner: windows-2025 }
     runs-on: ${{ matrix.runner }}
     defaults:
